@@ -1,6 +1,6 @@
 {
     "name": "smronju/nativephp-document-picker",
-    "description": "Presents the system document picker for NativePHP Mobile (iOS UIDocumentPickerViewController, Android ACTION_OPEN_DOCUMENT) and returns a readable path to a copy of the chosen file.",
+    "description": "Presents the system document picker for NativePHP Mobile to open a foreign file (iOS UIDocumentPickerViewController, Android ACTION_OPEN_DOCUMENT), and the system Save As picker to save one back out to a location the user chooses.",
     "version": "1.1.0",
     "type": "nativephp-plugin",
     "license": "MIT",
