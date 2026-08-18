@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.2] - 2026-08-18
+
+### Changed
+
+- Shortened `composer.json`'s (and `nativephp.json`'s) `description` to match the README's own opening line, and brought the two files' descriptions back in sync — the 1.1.1 fix corrected the wording but left them phrased differently from each other. No code changes.
+
 ## [1.1.1] - 2026-08-18
 
 ### Fixed
