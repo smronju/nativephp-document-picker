@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.1] - 2026-08-18
+
+### Fixed
+
+- `composer.json`'s own `description` field still described 1.0.0's open-only behaviour after 1.1.0 added `save()`. Packagist reads that field, not `nativephp.json`'s (the plugin-marketplace manifest, updated correctly in 1.1.0) — so the Packagist listing was showing stale wording. No code changes.
+
 ## [1.1.0] - 2026-08-18
 
 ### Added
