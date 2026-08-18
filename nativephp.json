@@ -1,0 +1,63 @@
+{
+    "name": "smronju/nativephp-document-picker",
+    "version": "1.0.0",
+    "description": "Presents the system document picker (iOS UIDocumentPickerViewController, Android ACTION_OPEN_DOCUMENT) and returns a readable path to a copy of the chosen file — no storage permission required.",
+    "namespace": "DocumentPicker",
+    "keywords": ["nativephp", "mobile", "files", "document-picker"],
+    "category": "utilities",
+    "license": "MIT",
+    "pricing": {
+        "type": "free"
+    },
+    "author": {
+        "name": "Mohammad Shoriful Islam Ronju",
+        "email": "smronju@gmail.com",
+        "url": "https://github.com/smronju"
+    },
+    "homepage": "https://github.com/smronju/nativephp-document-picker",
+    "repository": "https://github.com/smronju/nativephp-document-picker",
+    "funding": [],
+    "platforms": [
+        "android",
+        "ios"
+    ],
+    "screenshots": [],
+    "bridge_functions": [
+        {
+            "name": "DocumentPicker.Pick",
+            "android": "com.iou.plugins.document_picker.DocumentPickerFunctions.Pick",
+            "ios": "DocumentPickerFunctions.Pick",
+            "description": "Present the system document picker; a readable path to the chosen file arrives via the DocumentPicked event"
+        }
+    ],
+    "android": {
+        "min_version": 21,
+        "permissions": [],
+        "repositories": [],
+        "dependencies": {
+            "implementation": []
+        },
+        "activities": [],
+        "services": [],
+        "receivers": [],
+        "providers": []
+    },
+    "ios": {
+        "min_version": "15.0",
+        "permissions": [],
+        "repositories": [],
+        "dependencies": {
+            "swift_packages": [],
+            "pods": []
+        }
+    },
+    "assets": {
+        "android": [],
+        "ios": []
+    },
+    "secrets": [],
+    "events": [
+        "Smronju\\NativephpDocumentPicker\\Events\\DocumentPicked"
+    ],
+    "service_provider": "Smronju\\NativephpDocumentPicker\\DocumentPickerServiceProvider"
+}
