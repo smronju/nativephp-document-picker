@@ -53,10 +53,28 @@ export async function pick(mimeTypes = ['*/*']) {
 }
 
 /**
+ * Present the system "Save As" picker for a file already on disk. Fire-and-forget —
+ * the outcome arrives via the DocumentSaved native event, not this call's return value.
+ *
+ * @param {string} sourcePath Absolute path to the file to save, already written.
+ * @param {string} suggestedName The filename offered in the Save panel.
+ * @param {string} mimeType What kind of file this is, e.g. "text/csv".
+ * @returns {Promise<any>}
+ */
+export async function save(sourcePath, suggestedName, mimeType = '*/*') {
+    return bridgeCall('DocumentPicker.Save', {
+        source_path: sourcePath,
+        suggested_name: suggestedName,
+        mime_type: mimeType
+    });
+}
+
+/**
  * DocumentPicker namespace object
  */
 export const documentPicker = {
-    pick
+    pick,
+    save
 };
 
 export default documentPicker;

@@ -136,6 +136,44 @@ describe('Native Code', function () {
         expect($kotlinContent)->toContain('picked?.let')
             ->and($swiftContent)->toContain('if let path = path');
     });
+
+    it('saves through the OS Save As layer instead of the share sheet', function () {
+        $kotlinContent = file_get_contents($this->pluginPath.'/resources/android/DocumentPickerFunctions.kt');
+        $swiftContent = file_get_contents($this->pluginPath.'/resources/ios/DocumentPickerFunctions.swift');
+
+        // The whole point of save(): it always has somewhere to put the file,
+        // independent of which apps happen to be installed with a share receiver.
+        expect($kotlinContent)->toContain('ACTION_CREATE_DOCUMENT')
+            ->and($swiftContent)->toContain('forExporting:');
+    });
+
+    it("does not use Android's typed CreateDocument contract, which fixes the MIME type too early", function () {
+        $kotlinContent = file_get_contents($this->pluginPath.'/resources/android/DocumentPickerFunctions.kt');
+
+        // The typed contract fixes its MIME type at registerForActivityResult time,
+        // which runs once per coordinator instance, before any call knows what it
+        // will be asked to save — hence the raw Intent through the generic
+        // StartActivityForResult contract instead.
+        expect($kotlinContent)->not->toContain('registerForActivityResult(ActivityResultContracts.CreateDocument')
+            ->and($kotlinContent)->toContain('registerForActivityResult(ActivityResultContracts.StartActivityForResult()');
+    });
+
+    it('stages a renamed copy for iOS export, since forExporting offers the source file\'s own name', function () {
+        $swiftContent = file_get_contents($this->pluginPath.'/resources/ios/DocumentPickerFunctions.swift');
+
+        expect($swiftContent)->toContain('appendingPathComponent(suggestedName)');
+    });
+
+    it('dispatches DocumentPicked and DocumentSaved from separate delegate classes', function () {
+        $swiftContent = file_get_contents($this->pluginPath.'/resources/ios/DocumentPickerFunctions.swift');
+
+        // Both an opening and an exporting UIDocumentPickerViewController conform to
+        // the same delegate protocol; sharing one delegate would make the two outcomes
+        // indistinguishable inside its callbacks.
+        expect($swiftContent)->toContain('final class DocumentExportDelegate')
+            ->and($swiftContent)->toContain('DocumentSaved')
+            ->and(substr_count($swiftContent, 'DocumentPickerDelegate'))->toBeGreaterThan(0);
+    });
 });
 
 describe('PHP Classes', function () {
@@ -170,7 +208,7 @@ describe('PHP Classes', function () {
         // '*/*' written inside a PHPDoc comment ends the block early and breaks the
         // file — hence DocumentPicker::ANY_TYPE. This asserts the whole plugin still
         // parses, which is the only symptom that mistake has.
-        foreach (['src/DocumentPicker.php', 'src/Facades/DocumentPicker.php', 'src/Events/DocumentPicked.php'] as $file) {
+        foreach (['src/DocumentPicker.php', 'src/Facades/DocumentPicker.php', 'src/Events/DocumentPicked.php', 'src/Events/DocumentSaved.php'] as $file) {
             $path = $this->pluginPath.'/'.$file;
 
             expect(exec(sprintf('php -l %s 2>&1', escapeshellarg($path))))
@@ -187,6 +225,18 @@ describe('PHP Classes', function () {
         // Without the defaults a cancel throws ArgumentCountError, on device only.
         expect($content)->toContain('public ?string $path = null')
             ->and($content)->toContain('public ?string $name = null');
+    });
+
+    it('has a DocumentSaved event with no path, only a nullable name', function () {
+        $file = $this->pluginPath.'/src/Events/DocumentSaved.php';
+        expect(file_exists($file))->toBeTrue();
+
+        $content = file_get_contents($file);
+
+        expect($content)->toContain('public ?string $name = null')
+            // No path property: the destination can be a cloud-backed document with
+            // no local filesystem path at all, so this event never claims one.
+            ->and($content)->not->toContain('$path');
     });
 });
 

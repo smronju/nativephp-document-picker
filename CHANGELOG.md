@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-08-18
+
+### Added
+
+- `DocumentPicker::save(string $sourcePath, string $suggestedName, string $mimeType = DocumentPicker::ANY_TYPE)` presents the system "Save As" picker (iOS `UIDocumentPickerViewController(forExporting:)`, Android `ACTION_CREATE_DOCUMENT`) for a file already on disk, and reports the outcome via the new `DocumentSaved` event.
+- This is the complement to `pick()`, and closes a real gap the system share sheet alone cannot: `Share::file()` can only offer whatever apps happen to register a share receiver, so a device with none installed has no way to persist the file at all. The Save As picker is backed by the OS's own storage layer (or Android's Storage Access Framework) and always offers somewhere to save, independent of installed apps.
+- `DocumentSaved` carries only `?string $name` — the destination's display name on success, `null` on cancel or a failed copy. Deliberately no path: the destination can be a cloud-backed document with no local filesystem path at all, so reporting one would be misleading even when it happens to exist.
+- No storage permission required on either platform, same as `pick()` — the returned URI/URL already carries a write grant scoped to that one file.
+
 ## [1.0.0] - 2026-08-18
 
 ### Added

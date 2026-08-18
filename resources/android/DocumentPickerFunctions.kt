@@ -1,5 +1,6 @@
 package com.iou.plugins.document_picker
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,43 @@ object DocumentPickerFunctions {
             // host".
             activity.runOnUiThread {
                 DocumentPickerCoordinator.install(activity).pick(mimeTypes.toTypedArray())
+            }
+
+            return mapOf("success" to true)
+        }
+    }
+
+    /**
+     * Present the system "Save As" picker for a file already on disk.
+     *
+     * `ACTION_CREATE_DOCUMENT` is the complement of `ACTION_OPEN_DOCUMENT`: the OS lets
+     * the user choose ANY destination the Storage Access Framework exposes — internal
+     * storage, an SD card, Drive, Dropbox — independent of what apps happen to be
+     * installed with a share receiver, which is the actual gap this closes over the
+     * `Share.File` bridge function alone. No WRITE_EXTERNAL_STORAGE permission is
+     * needed: the returned URI already carries a write grant scoped to that one file.
+     *
+     * Built as a raw `Intent` through the generic `StartActivityForResult` contract
+     * rather than the typed `ActivityResultContracts.CreateDocument(mimeType)`: that
+     * contract fixes its MIME type at `registerForActivityResult` time, which runs
+     * once per coordinator instance, before any call knows what it will be asked to
+     * save.
+     *
+     * Returns immediately once the picker is launched; the outcome (or null on cancel)
+     * arrives later via the DocumentSaved event.
+     */
+    class Save(private val activity: FragmentActivity) : BridgeFunction {
+        override fun execute(parameters: Map<String, Any>): Map<String, Any> {
+            val sourcePath = parameters["source_path"] as? String
+            val suggestedName = (parameters["suggested_name"] as? String)?.takeIf { it.isNotBlank() } ?: "file"
+            val mimeType = (parameters["mime_type"] as? String)?.takeIf { it.isNotBlank() } ?: "*/*"
+
+            if (sourcePath.isNullOrEmpty() || !File(sourcePath).exists()) {
+                return mapOf("success" to false)
+            }
+
+            activity.runOnUiThread {
+                DocumentExportCoordinator.install(activity).save(sourcePath, suggestedName, mimeType)
             }
 
             return mapOf("success" to true)
@@ -137,6 +175,96 @@ class DocumentPickerCoordinator : Fragment() {
         fun install(activity: FragmentActivity): DocumentPickerCoordinator =
             activity.supportFragmentManager.findFragmentByTag(TAG) as? DocumentPickerCoordinator
                 ?: DocumentPickerCoordinator().also {
+                    activity.supportFragmentManager.beginTransaction()
+                        .add(it, TAG)
+                        .commitNowAllowingStateLoss()
+                }
+    }
+}
+
+/**
+ * Headless Fragment hosting the "Save As" launcher.
+ *
+ * A separate Fragment from [DocumentPickerCoordinator] rather than a shared one: each
+ * `registerForActivityResult` call is a distinct launcher slot tied to one contract, and
+ * `ACTION_CREATE_DOCUMENT` here is launched as a raw `Intent` through the generic
+ * `StartActivityForResult` contract — a different shape from `Pick`'s typed
+ * `OpenDocument()` contract — so keeping the two launchers on separate Fragments avoids
+ * one coordinator juggling two unrelated result types.
+ */
+class DocumentExportCoordinator : Fragment() {
+
+    /** The file being saved, held only between [save] and the launcher's callback. */
+    private var pendingSourcePath: String? = null
+
+    private val creator =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val uri = result.data?.data
+            dispatch(uri?.let { copySourceInto(it) })
+        }
+
+    fun save(sourcePath: String, suggestedName: String, mimeType: String) {
+        pendingSourcePath = sourcePath
+
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = mimeType
+            putExtra(Intent.EXTRA_TITLE, suggestedName)
+        }
+
+        creator.launch(intent)
+    }
+
+    /**
+     * Streams the pending source file into wherever the user chose.
+     *
+     * `ACTION_CREATE_DOCUMENT` hands back a URI ready to write into — not a filesystem
+     * path, since the destination can be a cloud-backed document with no local path at
+     * all. `openOutputStream` is the one write path that works regardless of what kind
+     * of destination it turns out to be.
+     */
+    private fun copySourceInto(uri: Uri): String? {
+        val sourcePath = pendingSourcePath ?: return null
+        val sourceFile = File(sourcePath)
+
+        if (!sourceFile.exists()) {
+            return null
+        }
+
+        return runCatching {
+            requireContext().contentResolver.openOutputStream(uri)?.use { output ->
+                sourceFile.inputStream().use { input -> input.copyTo(output) }
+            } ?: return null
+
+            displayNameFor(uri) ?: sourceFile.name
+        }.getOrNull()
+    }
+
+    private fun displayNameFor(uri: Uri): String? =
+        requireContext().contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    private fun dispatch(name: String?) {
+        // Key omitted rather than sent as JSON null — see the identical note on
+        // DocumentPickerCoordinator.dispatch(picked:) above.
+        val payload = JSONObject().apply {
+            name?.let { put("name", it) }
+        }
+
+        NativeActionCoordinator.dispatchEvent(
+            requireActivity() as FragmentActivity,
+            "Smronju\\NativephpDocumentPicker\\Events\\DocumentSaved",
+            payload.toString()
+        )
+    }
+
+    companion object {
+        private const val TAG = "DocumentExportCoordinator"
+
+        fun install(activity: FragmentActivity): DocumentExportCoordinator =
+            activity.supportFragmentManager.findFragmentByTag(TAG) as? DocumentExportCoordinator
+                ?: DocumentExportCoordinator().also {
                     activity.supportFragmentManager.beginTransaction()
                         .add(it, TAG)
                         .commitNowAllowingStateLoss()

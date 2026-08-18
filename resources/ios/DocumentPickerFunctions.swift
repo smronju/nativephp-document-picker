@@ -57,6 +57,72 @@ enum DocumentPickerFunctions {
             return BridgeResponse.success(data: ["success": success])
         }
     }
+
+    // MARK: - DocumentPicker.Save
+
+    /// Present the system "Save As" picker for a file already on disk.
+    ///
+    /// `UIDocumentPickerViewController(forExporting:)` is the complement of the
+    /// opening picker used by `Pick`, and is itself system UI needing no entitlement.
+    /// The OS performs the copy to wherever the user chooses — this function never
+    /// touches the destination directly.
+    class Save: BridgeFunction {
+        func execute(parameters: [String: Any]) throws -> [String: Any] {
+            let sourcePath = parameters["source_path"] as? String ?? ""
+            let suggestedName = parameters["suggested_name"] as? String ?? "file"
+
+            guard FileManager.default.fileExists(atPath: sourcePath) else {
+                return BridgeResponse.success(data: ["success": false])
+            }
+
+            // forExporting shows the given URL's OWN filename in the Save panel — there
+            // is no separate "suggested name" parameter, unlike Android's EXTRA_TITLE.
+            // Staging a copy under `suggestedName` first is what makes the two
+            // platforms agree on what the panel offers.
+            let stagingDirectory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("document-picker-export", isDirectory: true)
+            let stagedURL = stagingDirectory.appendingPathComponent(suggestedName)
+
+            do {
+                try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: stagedURL)
+                try FileManager.default.copyItem(atPath: sourcePath, toPath: stagedURL.path)
+            } catch {
+                return BridgeResponse.success(data: ["success": false])
+            }
+
+            var success = false
+            let semaphore = DispatchSemaphore(value: 0)
+
+            DispatchQueue.main.async {
+                guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                      let rootViewController = windowScene.windows.first?.rootViewController else {
+                    semaphore.signal()
+                    return
+                }
+
+                var topVC = rootViewController
+                while let presented = topVC.presentedViewController {
+                    topVC = presented
+                }
+
+                // asCopy: true here means the OS copies the STAGED file to the chosen
+                // destination and leaves the original in place — not that this call
+                // reads the destination back, which nothing does.
+                let picker = UIDocumentPickerViewController(forExporting: [stagedURL], asCopy: true)
+                picker.delegate = DocumentExportDelegate.shared
+
+                topVC.present(picker, animated: true) {
+                    success = true
+                    semaphore.signal()
+                }
+            }
+
+            _ = semaphore.wait(timeout: .now() + 2)
+
+            return BridgeResponse.success(data: ["success": success])
+        }
+    }
 }
 
 // MARK: - Document Picker Delegate
@@ -120,6 +186,49 @@ final class DocumentPickerDelegate: NSObject, UIDocumentPickerDelegate {
         DispatchQueue.main.async {
             LaravelBridge.shared.send?(
                 "Smronju\\NativephpDocumentPicker\\Events\\DocumentPicked",
+                payload
+            )
+        }
+    }
+}
+
+// MARK: - Document Export Delegate
+
+/// Retains the export picker's delegate for the life of the app, for the same reason
+/// as `DocumentPickerDelegate` — a call-scoped delegate would be deallocated before
+/// the user finishes choosing a destination.
+///
+/// A separate class from `DocumentPickerDelegate` rather than a shared one: both an
+/// opening picker and an exporting picker conform to the same
+/// `UIDocumentPickerDelegate` protocol and would otherwise be indistinguishable inside
+/// one delegate's callbacks, but the two need to dispatch different events —
+/// `DocumentPicked` for a file coming in, `DocumentSaved` for one going out.
+final class DocumentExportDelegate: NSObject, UIDocumentPickerDelegate {
+    static let shared = DocumentExportDelegate()
+
+    private override init() {
+        super.init()
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        dispatch(name: urls.first?.lastPathComponent)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        dispatch(name: nil)
+    }
+
+    private func dispatch(name: String?) {
+        // Key omitted rather than sent as an explicit null — see the identical note on
+        // DocumentPickerDelegate.dispatch(path:name:) above.
+        var payload: [String: Any] = [:]
+        if let name = name {
+            payload["name"] = name
+        }
+
+        DispatchQueue.main.async {
+            LaravelBridge.shared.send?(
+                "Smronju\\NativephpDocumentPicker\\Events\\DocumentSaved",
                 payload
             )
         }
